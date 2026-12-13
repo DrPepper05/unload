@@ -5,10 +5,49 @@
 A free disk doctor and cleaner for macOS, made for developers. Unload finds what fills your Mac
 (caches, build folders, old simulators, leftovers from apps you removed, apps you haven't opened in months),
 explains each item, and lets **you** decide. Nothing is pre-selected, and nothing is removed until you
-review your choice and type `yes`.
+review your choice and confirm.
+
+![Unload: scan results](docs/results.png)
+
+## Get it
+
+**Mac app** (macOS 14 or newer, Apple silicon or Intel). Paste in Terminal:
 
 ```
-╭─ Unload ──────────────────────────────────────────────────────────────── by Maquette · v0.3.0 ─╮
+curl -fsSL https://raw.githubusercontent.com/DrPepper05/unload/main/get-app.sh | bash
+```
+
+It downloads the latest release into Applications and opens it.
+
+**Command-line tool**, for the terminal:
+
+```
+curl -fsSL https://raw.githubusercontent.com/DrPepper05/unload/main/get.sh | bash
+```
+
+Then type `unload`. Not sure yet? `unload --dry-run` shows everything and changes nothing.
+To remove it: `unload uninstall`.
+
+Prefer to download by hand? Both zips are on [Releases](https://github.com/DrPepper05/unload/releases).
+Unload isn't notarized by Apple yet, so a downloaded app is blocked the first time: open
+**System Settings → Privacy & Security** and click **Open Anyway**.
+
+## The Mac app
+
+| | |
+|---|---|
+| ![Every tile is something on your disk](docs/cleanup.png) | ![Done](docs/done.png) |
+| **Cleanup:** every tile is something on your disk, sized by its gigabytes. Click to choose. | **Done:** checked again right before removal; caches deleted, everything else to the Trash. |
+| ![Intro](docs/intro.png) | ![Space explained](docs/space-explained.png) |
+| **First launch:** a short intro, skippable with Esc. | **Space explained:** what "System Data" hides, and your biggest folders. |
+
+The design follows a written rulebook built from HCI research on first impressions, UI animation
+and perceived waiting time. No decorative glow, one accent color, motion only where it explains a change.
+
+## The command-line tool
+
+```
+╭─ Unload ──────────────────────────────────────────────────────────────── by Maquette · v0.4.0 ─╮
 │ Disk ██████████████████████████░░░░░░░░░░░░░░  157.6 GB used · 87.5 GB free of 245.1 GB        │
 │ Every gigabyte explained. Nothing deleted without your yes.                                    │
 ╰────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -20,30 +59,7 @@ review your choice and type `yes`.
   ⊘    56 MB  ▏             Chrome cache                                quit Google Chrome
  REVIEW  probably unused · your call                                               15.0 GB
   ○  10.9 GB  ████████████  VirtualBox virtual machines                            → Trash
-  ○   1.4 GB  █▌            Leftovers from VS Code (not installed)                 → Trash
-╭─ Maven repository ─────────────────────────────────────────────────────────── recommended ─╮
-│ Downloaded Java libraries. Maven downloads them again when needed.                         │
-│ Where   ~/.m2/repository                                                                   │
-│ Action  delete (rebuildable)                                                               │
-╰────────────────────────────────────────────────────────────────────────────────────────────╯
- ● 1 selected · 382 MB   free space after ≈ 87.8 GB
- ↑↓ move   space select   a all recommended   enter review   n none   ? help   q quit
 ```
-
-## Install
-
-Paste this in Terminal (macOS 14 or newer, Apple silicon or Intel):
-
-```
-curl -fsSL https://raw.githubusercontent.com/DrPepper05/unload/main/get.sh | bash
-```
-
-Then type `unload`. Not sure yet? `unload --dry-run` shows everything and changes nothing.
-
-Prefer a download? Get `unload-macos.zip` from [Releases](https://github.com/DrPepper05/unload/releases),
-double-click it in Downloads, then run `bash ~/Downloads/unload/install.sh`.
-
-To remove it: `unload uninstall`.
 
 ## What it does
 
@@ -87,7 +103,9 @@ such as `target/` beside `Cargo.toml`).
 ```
 swift build -c release && .build/release/unload --dry-run
 swift test                 # tests on a fake disk in a temp folder
-scripts/dist.sh            # dist/unload-macos.zip (universal binary + installer)
+scripts/dist.sh            # dist/unload-macos.zip (universal CLI + installer)
+scripts/app.sh             # dist/Unload.app + dist/Unload-macos-app.zip
+.build/debug/UnloadApp --snapshot /tmp/shots   # render every app screen to PNG
 ```
 
 Found something it should know about, or something it got wrong?

@@ -67,5 +67,5 @@ public struct ScanResult: Codable, Sendable, Equatable {
 }
 
 public enum Unload {
-    public static let version = "0.3.0"
+    public static let version = "0.4.0"
 }
