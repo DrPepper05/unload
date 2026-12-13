@@ -2,7 +2,7 @@
 import PackageDescription
 
 // One engine (UnloadCore), two front-ends: the `unload` command-line tool (here)
-// and, later, the SwiftUI app. Both call the same Core, so they always agree.
+// and the SwiftUI app (UnloadApp). Both call the same Core, so they always agree.
 let package = Package(
     name: "Unload",
     platforms: [.macOS(.v14)],
@@ -13,6 +13,8 @@ let package = Package(
     targets: [
         .target(name: "UnloadCore"),
         .executableTarget(name: "unload", dependencies: ["UnloadCore"]),
+        // The Mac app. scripts/app.sh wraps it into Unload.app (with the fonts and icon).
+        .executableTarget(name: "UnloadApp", dependencies: ["UnloadCore"]),
         .testTarget(name: "UnloadCoreTests", dependencies: ["UnloadCore"]),
     ]
 )

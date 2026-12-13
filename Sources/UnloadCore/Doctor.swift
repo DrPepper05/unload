@@ -9,11 +9,22 @@ public struct DoctorReport: Codable, Sendable {
         public let title: String
         public let bytes: Int64?
         public let explanation: String
+
+        public init(title: String, bytes: Int64?, explanation: String) {
+            self.title = title
+            self.bytes = bytes
+            self.explanation = explanation
+        }
     }
 
     public struct Folder: Codable, Sendable {
         public let path: String
         public let bytes: Int64
+
+        public init(path: String, bytes: Int64) {
+            self.path = path
+            self.bytes = bytes
+        }
     }
 
     public let totalBytes: Int64?
@@ -49,7 +60,7 @@ public struct Doctor: Sendable {
     }
 
     /// Things macOS lumps into "System Data" that people can't see in Finder.
-    func hiddenItems(_ scan: ScanResult) -> [DoctorReport.Hidden] {
+    public func hiddenItems(_ scan: ScanResult) -> [DoctorReport.Hidden] {
         var out: [DoctorReport.Hidden] = []
         let sims = scan.findings.filter { $0.ruleID == "xcode.simulators" }
         if !sims.isEmpty {
@@ -80,7 +91,7 @@ public struct Doctor: Sendable {
     }
 
     /// The 10 biggest folders directly inside home (hidden ones included).
-    func biggestFolders() -> [DoctorReport.Folder] {
+    public func biggestFolders() -> [DoctorReport.Folder] {
         DiskUsage.children(of: env.home)
             .filter { DiskUsage.isDirectory($0) }
             .map { DoctorReport.Folder(path: $0.path, bytes: DiskUsage.size(of: $0)) }
