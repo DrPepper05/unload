@@ -1,0 +1,13 @@
+{
+  "name": "unload-mac",
+  "version": "@VERSION@",
+  "description": "Every gigabyte explained. Nothing deleted without your yes. A disk doctor and cleaner for macOS developers.",
+  "bin": { "unload": "bin/unload" },
+  "files": ["bin/unload", "README.md"],
+  "os": ["darwin"],
+  "cpu": ["arm64", "x64"],
+  "keywords": ["macos", "disk", "cleanup", "storage", "cache", "node_modules", "xcode", "cli"],
+  "license": "MIT",
+  "homepage": "https://github.com/DrPepper05/unload",
+  "author": "Maquette (https://maquette.ro)"
+}
