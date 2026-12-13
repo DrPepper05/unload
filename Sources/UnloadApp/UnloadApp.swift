@@ -33,6 +33,10 @@ struct UnloadApplication: App {
             CommandGroup(replacing: .newItem) {
                 Button("Scan Again") { model.scan() }.keyboardShortcut("r")
             }
+            CommandGroup(after: .appInfo) {
+                Button("Replay Intro") { model.playIntro() }
+                    .disabled(model.phase == .scanning || model.phase == .cleaning)
+            }
             CommandGroup(replacing: .appInfo) {
                 Button("About Unload") {
                     NSApplication.shared.orderFrontStandardAboutPanel(options: [

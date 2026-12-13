@@ -1,19 +1,31 @@
+import AppKit
 import SwiftUI
 import UnloadCore
 
 // MARK: - Brand
 
-/// The Unload mark: a disk ring with a gap, the freed part lifting out.
+/// The Unload mark: a disk ring with a gap, the freed part lifting out as a dot.
+/// `draw` (0…1) draws the ring; `lift` (0…1) moves the dot from the gap out to its place. Both 1 = the finished mark.
 struct LogoMark: View {
     var size: CGFloat = 28
+    var draw: Double = 1
+    var lift: Double = 1
+
     var body: some View {
+        // The gap sits at the top right; the dot leaves it along a short arc.
+        let gapAngle = Angle.degrees(-45)
+        let rest = CGSize(width: size * 0.31, height: -size * 0.31)
+        let start = CGSize(width: cos(gapAngle.radians) * size * 0.42, height: sin(gapAngle.radians) * size * 0.42)
+        let l = lift
         ZStack {
-            Circle().trim(from: 0.0, to: 0.72)
-                .stroke(LinearGradient(colors: [Palette.bronze, Palette.gold], startPoint: .bottomLeading, endPoint: .topTrailing),
-                        style: StrokeStyle(lineWidth: size * 0.16, lineCap: .round))
-                .rotationEffect(.degrees(-90 + 0.28 * 360 / 2 + 15))
+            Circle().trim(from: 0, to: 0.74 * draw)
+                .stroke(Palette.gold, style: StrokeStyle(lineWidth: size * 0.15, lineCap: .round))
+                .rotationEffect(.degrees(-45 + 0.26 * 360 / 2 + 2))
+                .padding(size * 0.075)
             Circle().fill(Palette.gold).frame(width: size * 0.2, height: size * 0.2)
-                .offset(x: size * 0.30, y: -size * 0.30)
+                .offset(x: lerp(start.width * 0.8, rest.width, l), y: lerp(start.height * 0.8, rest.height, l) - CGFloat(sin(l * .pi)) * size * 0.08)
+                .scaleEffect(0.4 + 0.6 * min(1, l * 1.6))
+                .opacity(min(1, l * 3))
         }
         .frame(width: size, height: size)
     }
@@ -21,68 +33,121 @@ struct LogoMark: View {
 
 struct Eyebrow: View {
     let text: String
-    var color: Color = Palette.gold
+    var color: Color = Palette.dim
     var body: some View {
-        Text(text.uppercased()).font(Typo.mono(11, .medium)).tracking(1.6).foregroundStyle(color)
+        Text(text.uppercased()).font(Typo.mono(11, .medium)).tracking(1.4).foregroundStyle(color)
     }
 }
 
 // MARK: - Buttons
 
+/// The one primary action per screen: a gold pill. No glow; depth comes from contrast (rulebook §2.1, §2.11).
 struct PrimaryButtonStyle: ButtonStyle {
     var large = false
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Typo.display(large ? 17 : 14, .semibold))
-            .foregroundStyle(Palette.deep)
-            .padding(.horizontal, large ? 26 : 18).padding(.vertical, large ? 14 : 9)
-            .background(Capsule().fill(enabled ? Palette.gold : Palette.gold.opacity(0.3)))
-            .shadow(color: Palette.gold.opacity(enabled ? 0.35 : 0), radius: large ? 22 : 12, y: 6)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
-            .contentShape(Capsule())
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, large: large) }
+
+    private struct Face: View {
+        let configuration: ButtonStyleConfiguration
+        let large: Bool
+        @Environment(\.isEnabled) private var enabled
+        @State private var hover = false
+        var body: some View {
+            configuration.label
+                .font(Typo.body(large ? 15.5 : 13.5, .bold))
+                .foregroundStyle(Palette.deep.opacity(enabled ? 1 : 0.55))
+                .padding(.horizontal, large ? 24 : 16).padding(.vertical, large ? 13 : 8)
+                .background(Capsule().fill(enabled ? (configuration.isPressed ? Palette.goldPressed : Palette.gold) : Palette.gold.opacity(0.28)))
+                .overlay(Capsule().fill(Color.white.opacity(hover && enabled && !configuration.isPressed ? 0.07 : 0)))
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .animation(configuration.isPressed ? Motion.micro : Motion.state, value: configuration.isPressed)
+                .animation(Motion.micro, value: hover)
+                .contentShape(Capsule())
+                .onHover { hover = $0 }
+        }
     }
 }
 
-struct GhostButtonStyle: ButtonStyle {
-    @State private var hover = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Typo.body(13, .semibold))
-            .foregroundStyle(Palette.bone)
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .background(Capsule().fill(Palette.bone.opacity(configuration.isPressed ? 0.12 : 0.06)))
-            .overlay(Capsule().stroke(Palette.lineStrong, lineWidth: 1))
-            .contentShape(Capsule())
+/// Secondary: an outline pill, never competing with the primary.
+struct SecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+
+    private struct Face: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hover = false
+        var body: some View {
+            configuration.label
+                .font(Typo.body(13, .semibold))
+                .foregroundStyle(Palette.bone)
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(Capsule().fill(Palette.bone.opacity(configuration.isPressed ? 0.12 : (hover ? 0.06 : 0))))
+                .overlay(Capsule().stroke(Palette.lineStrong, lineWidth: 1))
+                .animation(Motion.micro, value: hover)
+                .contentShape(Capsule())
+                .onHover { hover = $0 }
+        }
     }
 }
 
-/// Press and hold to confirm: a deliberate gesture for removing files. Gold fills left to right.
+/// Tertiary: text only, brightens on hover.
+struct QuietButtonStyle: ButtonStyle {
+    var size: CGFloat = 13
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, size: size) }
+
+    private struct Face: View {
+        let configuration: ButtonStyleConfiguration
+        let size: CGFloat
+        @State private var hover = false
+        var body: some View {
+            configuration.label
+                .font(Typo.body(size, .semibold))
+                .foregroundStyle(hover || configuration.isPressed ? Palette.bone : Palette.mute)
+                .padding(.vertical, 6)
+                .animation(Motion.micro, value: hover)
+                .contentShape(Rectangle())
+                .onHover { hover = $0 }
+        }
+    }
+}
+
+/// Press and hold to confirm: a deliberate gesture for removing files.
+/// Anticipation: the pill presses in as you hold. The fill runs slow-to-fast. Follow-through: on completion it
+/// springs back past its size and settles, then acts (rulebook §6.3, Chang & Ungar 1993).
 struct HoldButton: View {
     let title: String
     var duration: Double = 1.1
     let action: () -> Void
     @State private var progress: CGFloat = 0
+    @State private var pressed = false
+    @State private var fired = false
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.gold.opacity(0.14))
-                Capsule().stroke(Palette.gold.opacity(0.55), lineWidth: 1)
+                Capsule().fill(Palette.gold.opacity(0.10))
+                Capsule().stroke(Palette.gold.opacity(0.5), lineWidth: 1)
                 label(Palette.gold)
                 Capsule().fill(Palette.gold).frame(width: max(geo.size.height, geo.size.width * progress))
-                    .opacity(progress > 0 ? 1 : 0)
+                    .opacity(progress > 0.001 ? 1 : 0)
                 label(Palette.deep)
                     .mask(alignment: .leading) { Rectangle().frame(width: geo.size.width * progress) }
             }
         }
         .frame(height: 50)
+        .scaleEffect(pressed ? 0.975 : 1)
         .contentShape(Capsule())
         .onLongPressGesture(minimumDuration: duration, maximumDistance: 60) {
-            action()
+            fired = true
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            withAnimation(.spring(duration: 0.45, bounce: 0.5)) { pressed = false; progress = 1 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { action() }
         } onPressingChanged: { pressing in
-            withAnimation(pressing ? .linear(duration: duration) : .easeOut(duration: 0.25)) { progress = pressing ? 1 : 0 }
+            guard !fired else { return }
+            if pressing {
+                withAnimation(Motion.micro) { pressed = true }
+                withAnimation(.timingCurve(0.55, 0, 0.85, 0.65, duration: duration)) { progress = 1 }
+            } else {
+                withAnimation(.spring(duration: 0.35, bounce: 0.15)) { pressed = false; progress = 0 }
+            }
         }
         .accessibilityElement()
         .accessibilityLabel(title)
@@ -92,10 +157,10 @@ struct HoldButton: View {
 
     private func label(_ color: Color) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "hand.tap.fill")
-            Text(title)
+            Image(systemName: fired ? "checkmark" : "hand.tap.fill")
+            Text(fired ? "Unloading…" : title)
         }
-        .font(Typo.display(16, .semibold))
+        .font(Typo.body(15.5, .bold))
         .foregroundStyle(color)
         .frame(maxWidth: .infinity)
     }
@@ -103,98 +168,95 @@ struct HoldButton: View {
 
 // MARK: - Disk ring
 
-/// The big disk ring: used space as a warm arc, free space as the gap, a number in the middle.
+/// The disk ring: space in use as a warm neutral arc, what you could get back in gold at its end,
+/// free space as the open track. One number in the middle.
 struct DiskRing: View {
     let capacity: Capacity?
-    var scanning = false
+    /// Part of the used space that a scan found (gold).
+    var reclaimable: Int64 = 0
+    /// Part of the used space currently chosen (gold, dashed: "about to be freed").
     var freedPreview: Int64 = 0
     var size: CGFloat = 300
+    var caption: String? = nil
+    /// 0…1: how much of the ring has drawn itself (intro).
+    var drawn: Double = 1
+    /// Celebration: a freed segment that lifts out of the ring and fades (0 = in place, 1 = gone).
+    var lift: Double = 1
+    var liftBytes: Int64 = 0
+    var dimmed = false
 
-    @State private var spin = 0.0
-
-    private var usedFraction: Double {
+    private func frac(_ b: Int64) -> Double {
         guard let c = capacity, c.total > 0 else { return 0 }
-        return Double(c.total - c.available) / Double(c.total)
-    }
-    private var previewFraction: Double {
-        guard let c = capacity, c.total > 0 else { return 0 }
-        return min(usedFraction, Double(freedPreview) / Double(c.total))
+        return min(1, max(0, Double(b) / Double(c.total)))
     }
 
     var body: some View {
-        let line = size * 0.075
+        let line = size * 0.062
+        let used = capacity.map { frac($0.total - $0.available) } ?? 0
+        let gold = min(used, frac(max(reclaimable, freedPreview)))
+        let dashed = freedPreview > 0
+        let d = drawn
         ZStack {
-            Circle().stroke(Palette.bone.opacity(0.06), lineWidth: line)
-            // ticks
-            ForEach(0..<60) { i in
-                Rectangle().fill(Palette.bone.opacity(i % 5 == 0 ? 0.16 : 0.07))
-                    .frame(width: 1, height: i % 5 == 0 ? 7 : 4)
-                    .offset(y: -size / 2 - line - 6)
-                    .rotationEffect(.degrees(Double(i) * 6))
-            }
-            Circle().trim(from: 0, to: usedFraction - previewFraction)
-                .stroke(AngularGradient(colors: [Palette.bronze, Palette.gold, Palette.amber], center: .center,
-                                        startAngle: .degrees(0), endAngle: .degrees(360 * max(usedFraction, 0.01))),
-                        style: StrokeStyle(lineWidth: line, lineCap: .round))
+            Circle().stroke(Palette.bone.opacity(0.07), lineWidth: line)
+                .opacity(min(1, d * 3))
+            // Used, not reclaimable.
+            Circle().trim(from: 0, to: max(0, used - gold - (gold > 0 ? 0.004 : 0)) * d)
+                .stroke(Palette.used, style: StrokeStyle(lineWidth: line, lineCap: .butt))
                 .rotationEffect(.degrees(-90))
-            if previewFraction > 0 {
-                Circle().trim(from: usedFraction - previewFraction, to: usedFraction)
-                    .stroke(Palette.gold.opacity(0.35), style: StrokeStyle(lineWidth: line, lineCap: .butt, dash: [3, 3]))
+            // Reclaimable / chosen.
+            if gold > 0 {
+                Circle().trim(from: (used - gold) * d, to: used * d)
+                    .stroke(Palette.gold.opacity(dashed ? 0.9 : 1),
+                            style: StrokeStyle(lineWidth: line, lineCap: .butt, dash: dashed ? [line * 0.18, line * 0.14] : []))
                     .rotationEffect(.degrees(-90))
             }
-            if scanning {
-                Circle().trim(from: 0, to: 0.16)
-                    .stroke(AngularGradient(colors: [Palette.bone.opacity(0), Palette.bone.opacity(0.95)], center: .center,
-                                            startAngle: .degrees(0), endAngle: .degrees(58)),
-                            style: StrokeStyle(lineWidth: line * 0.4, lineCap: .round))
-                    .frame(width: size - line * 2.6, height: size - line * 2.6)
-                    .rotationEffect(.degrees(spin))
-                    .onAppear { withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { spin = 360 } }
+            // Celebration: the freed part lifts out of the ring, like the dot in the mark.
+            if liftBytes > 0 && lift < 1 {
+                let l = frac(liftBytes)
+                Circle().trim(from: used, to: min(1, used + l))
+                    .stroke(Palette.gold, style: StrokeStyle(lineWidth: line, lineCap: .butt))
+                    .rotationEffect(.degrees(-90))
+                    .scaleEffect(1 + 0.16 * easeOut(lift))
+                    .opacity(1 - seg(lift, 0.35, 1))
             }
             center
         }
         .frame(width: size, height: size)
-        .background {
-            Circle().fill(RadialGradient(colors: [Palette.gold.opacity(0.10), .clear], center: .center, startRadius: 0, endRadius: size * 0.7))
-                .frame(width: size * 1.5, height: size * 1.5)
-                .allowsHitTesting(false)
-        }
-        .animation(.smooth(duration: 0.5), value: freedPreview)
+        .opacity(dimmed ? 0.55 : 1)
+        .animation(Motion.data, value: freedPreview)
+        .animation(Motion.data, value: reclaimable)
     }
 
     private var center: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 4) {
             if let c = capacity {
-                let free = splitBytes(c.available + freedPreview)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(free.number).font(Typo.display(size * 0.22, .bold)).foregroundStyle(Palette.bone)
-                        .contentTransition(.numericText())
-                    Text(free.unit).font(Typo.display(size * 0.08, .semibold)).foregroundStyle(Palette.mute)
+                let free = Double(c.available + freedPreview)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    RollingNumberOnly(value: free * drawn, size: size * 0.19)
+                    Text(splitBytes(Int64(free)).unit).font(Typo.display(size * 0.07, .semibold)).foregroundStyle(Palette.mute)
                 }
-                Text(freedPreview > 0 ? "free after unloading" : "free of \(bytes(c.total))")
+                Text(caption ?? (freedPreview > 0 ? "free after unloading" : "free of \(bytes(c.total))"))
                     .font(Typo.mono(12)).foregroundStyle(freedPreview > 0 ? Palette.gold : Palette.dim)
+                    .opacity(seg(drawn, 0.5, 1))
             } else {
                 Text("—").font(Typo.display(size * 0.2))
             }
         }
+        .opacity(seg(drawn, 0, 0.35))
     }
 }
 
-struct HealthBadge: View {
-    let level: DoctorReport.Level
+/// Only the number part of a byte count, rolling ("31.2").
+struct RollingNumberOnly: View, Animatable {
+    var value: Double
+    var size: CGFloat
+    nonisolated var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
     var body: some View {
-        let (text, color): (String, Color) = switch level {
-        case .ok: ("Healthy", Palette.emerald)
-        case .low: ("Getting full", Palette.gold)
-        case .critical: ("Critically full", Palette.coral)
-        }
-        HStack(spacing: 7) {
-            Circle().fill(color).frame(width: 7, height: 7).shadow(color: color, radius: 4)
-            Text(text).font(Typo.mono(12, .medium)).foregroundStyle(color)
-        }
-        .padding(.horizontal, 11).padding(.vertical, 6)
-        .background(Capsule().fill(color.opacity(0.10)))
-        .overlay(Capsule().stroke(color.opacity(0.3), lineWidth: 1))
+        Text(splitBytes(Int64(max(0, value))).number)
+            .font(Typo.display(size, .bold)).tracking(-size * 0.03).foregroundStyle(Palette.bone).monospacedDigit()
     }
 }
 
@@ -212,31 +274,93 @@ struct Spinner: View {
     }
 }
 
-// MARK: - Panels
+// MARK: - Progress
 
+/// Scan progress with backward-moving, decelerating ribs: perceived ~11% faster than a plain bar (Harrison et al. 2010).
+/// Ribs start at about 4× their final speed and slow down over the scan; they always run against the fill.
+struct RibbedBar: View {
+    let progress: Double
+    let start: Date
+    var height: CGFloat = 8
+    @Environment(\.snapshotMode) private var snapshot
+
+    var body: some View {
+        TimelineView(.animation(paused: snapshot || Motion.reduced)) { ctx in
+            let t = snapshot ? 6 : ctx.date.timeIntervalSince(start)
+            // v(t) = vMin + (v0 − vMin)·e^(−t/τ), integrated: backwards, decelerating.
+            let v0 = 64.0, vMin = 16.0, tau = 14.0
+            let travelled = vMin * t + (v0 - vMin) * tau * (1 - exp(-t / tau))
+            GeometryReader { geo in
+                let w = max(height, geo.size.width * progress)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Palette.bone.opacity(0.07))
+                    ZStack {
+                        Palette.gold
+                        Ribs(phase: Motion.reduced ? 0 : -travelled).fill(Palette.deep.opacity(0.20))
+                    }
+                    .frame(width: w)
+                    .clipShape(Capsule())
+                    .animation(.smooth(duration: 0.6), value: progress)
+                }
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+/// Diagonal ribs, shifted by `phase` points (negative = moving left).
+struct Ribs: Shape {
+    var phase: Double
+    var spacing: CGFloat = 12
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let shift = CGFloat(phase.truncatingRemainder(dividingBy: Double(spacing)))
+        var x = -rect.height - spacing + shift
+        while x < rect.width + spacing {
+            p.move(to: CGPoint(x: x, y: rect.maxY))
+            p.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
+            p.addLine(to: CGPoint(x: x + rect.height + spacing * 0.45, y: rect.minY))
+            p.addLine(to: CGPoint(x: x + spacing * 0.45, y: rect.maxY))
+            p.closeSubpath()
+            x += spacing
+        }
+        return p
+    }
+}
+
+// MARK: - Containers
+
+/// The one container level. Radius 16 (panels), distinct from tiles (8) and pills (rulebook §2.8).
 struct Panel<Content: View>: View {
     var padding: CGFloat = 20
     @ViewBuilder var content: Content
     var body: some View {
         content
             .padding(padding)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.panel))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Palette.line, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.panel))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.line, lineWidth: 1))
     }
 }
 
-/// A horizontal bar split into colored parts by kind, with gaps, like the site's rule lines.
+struct Hairline: View {
+    var vertical = false
+    var body: some View {
+        Rectangle().fill(Palette.line).frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
+    }
+}
+
+/// A horizontal bar split into parts by kind (a data view: category colors allowed).
 struct KindBar: View {
     let parts: [(Kind, Int64)]
     var height: CGFloat = 12
     var body: some View {
         GeometryReader { geo in
             let total = max(1, parts.reduce(0) { $0 + $1.1 })
-            let gap: CGFloat = 3
+            let gap: CGFloat = 2
             let usable = geo.size.width - gap * CGFloat(max(0, parts.count - 1))
             HStack(spacing: gap) {
                 ForEach(parts, id: \.0) { kind, b in
-                    RoundedRectangle(cornerRadius: height / 3, style: .continuous).fill(kind.color)
+                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(kind.color)
                         .frame(width: max(3, usable * CGFloat(b) / CGFloat(total)))
                 }
             }
@@ -245,9 +369,10 @@ struct KindBar: View {
     }
 }
 
-struct KindDot: View {
+/// Legend swatch, only next to a data view.
+struct KindSwatch: View {
     let kind: Kind
-    var body: some View { RoundedRectangle(cornerRadius: 3).fill(kind.color).frame(width: 10, height: 10) }
+    var body: some View { RoundedRectangle(cornerRadius: 2).fill(kind.color).frame(width: 8, height: 8) }
 }
 
 // MARK: - Storage map
@@ -296,6 +421,7 @@ enum Treemap {
 /// Every finding as a tile sized by its gigabytes. Click to choose; chosen tiles light up.
 struct StorageMap: View {
     @Bindable var model: AppModel
+    @Environment(\.matchSpace) private var ns
 
     var body: some View {
         GeometryReader { geo in
@@ -307,9 +433,30 @@ struct StorageMap: View {
                 ForEach(Array(items.enumerated()), id: \.element.number) { i, f in
                     Tile(finding: f, model: model)
                         .frame(width: rects[i].width, height: rects[i].height)
-                        .offset(x: rects[i].minX, y: rects[i].minY)
+                        .matched("tile-\(f.number)", ns)
+                        .position(x: rects[i].midX, y: rects[i].midY)
                 }
             }
+        }
+    }
+}
+
+/// The look of an unchosen / chosen tile, shared by the map and the overview strip so a tile is the same object in both.
+struct TileFace: View {
+    let kind: Kind
+    let selected: Bool
+    var hover = false
+    var focused = false
+    var blocked = false
+    var radius: CGFloat = 8
+
+    var body: some View {
+        let color = kind.color
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            shape.fill(color.opacity(selected ? 1 : (hover ? 0.25 : 0.16)))
+            if blocked { Stripes().stroke(color.opacity(0.2), lineWidth: 1).clipShape(shape) }
+            shape.stroke(focused ? Palette.bone.opacity(0.9) : color.opacity(selected ? 0 : (hover ? 0.75 : 0.42)), lineWidth: focused ? 1.5 : 1)
         }
     }
 }
@@ -323,16 +470,10 @@ struct Tile: View {
         let selected = model.selected.contains(finding.number)
         let blocked = model.blockers[finding.number] != nil
         let focused = model.focused == finding.number
-        let color = finding.kind.color
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(selected ? AnyShapeStyle(LinearGradient(colors: [color, color.opacity(0.82)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                   : AnyShapeStyle(color.opacity(hover ? 0.22 : 0.13)))
-                if blocked { Stripes().stroke(color.opacity(0.16), lineWidth: 1).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)) }
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(focused ? Palette.bone.opacity(0.9) : color.opacity(selected ? 0 : (hover ? 0.7 : 0.38)), lineWidth: focused ? 1.5 : 1)
+                TileFace(kind: finding.kind, selected: selected, hover: hover, focused: focused, blocked: blocked)
                 if w > 54 && h > 36 {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
@@ -342,8 +483,11 @@ struct Tile: View {
                                 .lineLimit(1).minimumScaleFactor(0.7)
                         }
                         if h > 62 && w > 96 {
-                            Text(finding.title).font(Typo.body(w > 180 ? 13 : 11, .semibold)).lineLimit(h > 100 ? 3 : 2)
-                                .opacity(selected ? 0.9 : 0.85)
+                            Text(finding.title).font(Typo.body(w > 180 ? 13 : 11.5, .semibold)).lineLimit(h > 100 ? 3 : 2)
+                        }
+                        Spacer(minLength: 0)
+                        if h > 150 && w > 160 {
+                            Text(finding.kind.name.uppercased()).font(Typo.mono(10, .medium)).tracking(1.2).opacity(0.7)
                         }
                     }
                     .foregroundStyle(selected ? Palette.deep : Palette.bone)
@@ -353,12 +497,51 @@ struct Tile: View {
                 }
             }
         }
-        .padding(2.5)
+        .padding(2)
+        // Selecting lights the tile up with a spring: a small press-in, then it settles (anticipation + follow-through).
+        .phaseAnimator(Motion.reduced ? [1.0] : [1.0, 0.955], trigger: selected) { view, scale in
+            view.scaleEffect(scale)
+        } animation: { scale in
+            scale < 1 ? .easeOut(duration: 0.08) : .spring(duration: 0.42, bounce: 0.45)
+        }
         .contentShape(Rectangle())
         .onHover { h in hover = h; if h { model.focused = finding.number } }
         .onTapGesture { model.toggle(finding.number) }
         .help(finding.title)
-        .animation(.snappy(duration: 0.2), value: hover)
+        .animation(Motion.micro, value: hover)
+    }
+}
+
+/// The overview's one-line storage map: the same tiles, in a strip. They travel into the full map on Cleanup.
+struct TileStrip: View {
+    @Bindable var model: AppModel
+    /// 0…1: tiles arrive one by one, biggest first (the reveal's last stage).
+    var reveal: Double = 1
+    @Environment(\.matchSpace) private var ns
+
+    var body: some View {
+        GeometryReader { geo in
+            let items = model.findings.sorted { $0.bytes > $1.bytes }
+            let total = Double(max(1, items.reduce(0) { $0 + $1.bytes }))
+            let gap: CGFloat = 3
+            let usable = geo.size.width - gap * CGFloat(max(0, items.count - 1))
+            let minW: CGFloat = 4
+            let flex = usable - minW * CGFloat(items.count)
+            let widths = items.map { minW + max(0, flex) * CGFloat(Double($0.bytes) / total) }
+            let xs = widths.indices.map { i in widths[..<i].reduce(0, +) + gap * CGFloat(i) }
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(items.enumerated()), id: \.element.number) { i, f in
+                    let a = Double(i) / Double(max(1, items.count)) * 0.6
+                    let p = easeOut((reveal - a) / 0.4)
+                    TileFace(kind: f.kind, selected: model.selected.contains(f.number), radius: 5)
+                        .frame(width: widths[i], height: geo.size.height)
+                        .matched("tile-\(f.number)", ns)
+                        .position(x: xs[i] + widths[i] / 2, y: geo.size.height / 2)
+                        .scaleEffect(x: 1, y: 0.4 + 0.6 * p, anchor: .bottom)
+                        .opacity(p)
+                }
+            }
+        }
     }
 }
 
@@ -373,16 +556,19 @@ struct Stripes: Shape {
     }
 }
 
-/// A round checkbox in the brand colors.
+/// A round checkbox: gold when chosen (selection is an accent use).
 struct Check: View {
     let on: Bool
     var blocked = false
     var body: some View {
         ZStack {
-            Circle().stroke(blocked ? Palette.dim.opacity(0.5) : (on ? Palette.gold : Palette.lineStrong), lineWidth: 1.5)
-            if on { Circle().fill(Palette.gold); Image(systemName: "checkmark").font(.system(size: 9, weight: .black)).foregroundStyle(Palette.deep) }
+            Circle().stroke(blocked ? Palette.faint : (on ? Palette.gold : Palette.lineStrong), lineWidth: 1.5)
+            Circle().fill(Palette.gold).scaleEffect(on ? 1 : 0.2).opacity(on ? 1 : 0)
+            Image(systemName: "checkmark").font(.system(size: 9, weight: .black)).foregroundStyle(Palette.deep)
+                .scaleEffect(on ? 1 : 0.5).opacity(on ? 1 : 0)
             if blocked { Image(systemName: "lock.fill").font(.system(size: 8)).foregroundStyle(Palette.dim) }
         }
         .frame(width: 18, height: 18)
+        .animation(Motion.state, value: on)
     }
 }

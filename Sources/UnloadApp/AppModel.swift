@@ -37,14 +37,14 @@ enum Kind: String, CaseIterable, Identifiable {
 
     var color: Color {
         switch self {
-        case .xcode: Palette.sky
-        case .packages: Palette.gold
-        case .builds: Palette.copper
-        case .appCaches: Palette.amber
-        case .vms: Palette.teal
-        case .leftovers: Palette.sand
-        case .apps: Palette.lilac
-        case .trash: Palette.bone.opacity(0.7)
+        case .xcode: DataPalette.steel
+        case .packages: DataPalette.ochre
+        case .builds: DataPalette.terracotta
+        case .appCaches: DataPalette.sage
+        case .vms: DataPalette.teal
+        case .leftovers: DataPalette.sand
+        case .apps: DataPalette.rose
+        case .trash: DataPalette.stone
         }
     }
 
@@ -101,6 +101,24 @@ final class AppModel {
     var steps: [String] = []
     var checks = 0
     var scanStarted = Date()
+    /// Real progress, from the steps the scanner reports: rules first, then each top-level home folder.
+    var scanFraction = 0.0
+    private var rulesDone = 0
+    private var foldersDone = 0
+    private var homeFolders = 1
+
+    // Motion state, each a 0…1 value driven by an animation (see `Driven`), so any frame can be rendered.
+    /// First-launch intro. Plays once; "Replay Intro" in the app menu plays it again.
+    var introPlaying = false
+    var introProgress = 1.0
+    /// Reduce Motion: a still title card that crossfades away, no movement.
+    var introStill = false
+    /// Results reveal: the total, then categories, then tiles.
+    var revealProgress = 1.0
+    /// The "done" beat: the freed space lifts out of the ring and the numbers roll.
+    var celebrate = 1.0
+    /// Items leave the cleaning list one by one.
+    var departed: Set<Int> = []
 
     // Results
     var findings: [Finding] = []
@@ -154,6 +172,10 @@ final class AppModel {
         selected = []
         focused = nil
         outcomes = [:]
+        scanFraction = 0
+        rulesDone = 0
+        foldersDone = 0
+        homeFolders = Self.countHomeFolders()
         let env = LiveEnvironment()
         capacity = env.volumeCapacity()
         var options = ScanOptions()
@@ -172,18 +194,44 @@ final class AppModel {
         checks += 1
         steps.append(step)
         if steps.count > 6 { steps.removeFirst(steps.count - 6) }
+        if step.hasPrefix("Build folders in ~/") { foldersDone += 1 }
+        else if step == "Build folders in your projects" { rulesDone = Catalog.rules.count }
+        else { rulesDone += 1 }
+        // Real progress: the catalog rules are quick, the project walk is most of the time.
+        let real = 0.3 * Double(rulesDone) / Double(max(1, Catalog.rules.count))
+            + 0.7 * Double(foldersDone) / Double(max(1, homeFolders))
+        // Shown slow-to-fast (Tsinghua 2022): a convex curve of the real value. It never runs ahead of the truth.
+        scanFraction = max(scanFraction, min(0.97, pow(real, 1.35)))
+    }
+
+    /// Top-level folders in your home that the project search will walk (same rules as the scanner).
+    static func countHomeFolders() -> Int {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let items = (try? FileManager.default.contentsOfDirectory(at: home, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+        return max(1, items.filter { url in
+            let name = url.lastPathComponent
+            let dir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            return dir && !name.hasPrefix(".") && name != "node_modules" && !Scanner.projectSkipNames.contains(name)
+        }.count)
     }
 
     private func finish(_ result: ScanResult, hidden: [DoctorReport.Hidden]) {
-        withAnimation(.smooth(duration: 0.6)) {
-            findings = result.findings
-            self.hidden = hidden
-            scannedAt = Date()
-            phase = .ready
-            focused = findings.first?.number
+        // A decisive settle: the bar completes, then the results arrive in stages.
+        withAnimation(.smooth(duration: 0.3)) { scanFraction = 1 }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(Motion.reduced ? 0 : 350))
+            revealProgress = 0
+            withAnimation(Motion.scene) {
+                findings = result.findings
+                self.hidden = hidden
+                scannedAt = Date()
+                phase = .ready
+                focused = findings.first?.number
+            }
+            withAnimation(Motion.reduced ? .easeInOut(duration: 0.3) : .linear(duration: 2.4)) { revealProgress = 1 }
+            refreshBlockers()
+            loadFolders()
         }
-        refreshBlockers()
-        loadFolders()
     }
 
     func loadFolders() {
@@ -213,18 +261,18 @@ final class AppModel {
     func toggle(_ n: Int) {
         focused = n
         guard blockers[n] == nil else { return }
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(Motion.state) {
             if selected.contains(n) { selected.remove(n) } else { selected.insert(n) }
         }
     }
 
     func selectRecommended() {
-        withAnimation(.snappy) {
+        withAnimation(Motion.state) {
             selected.formUnion(findings.filter { $0.risk == .safe && blockers[$0.number] == nil }.map(\.number))
         }
     }
 
-    func clearSelection() { withAnimation(.snappy) { selected.removeAll() } }
+    func clearSelection() { withAnimation(Motion.state) { selected.removeAll() } }
 
     /// Asks the apps to quit normally (they can still ask to save), then checks again.
     func quitApps(for f: Finding) {
@@ -254,7 +302,9 @@ final class AppModel {
         capacityBefore = capacity
         order = chosen.map(\.number)
         outcomes = [:]
-        withAnimation(.smooth) { phase = .cleaning }
+        departed = []
+        celebrate = 0
+        withAnimation(Motion.scene) { phase = .cleaning }
         Task { @MainActor in
             let env = LiveEnvironment()
             for f in chosen {
@@ -262,11 +312,20 @@ final class AppModel {
                 let outcome = await Task.detached(priority: .userInitiated) {
                     Cleaner(env: env).clean([f])[0].1
                 }.value
-                withAnimation(.snappy) { outcomes[f.number] = outcome }
+                withAnimation(Motion.state) { outcomes[f.number] = outcome }
+                // What was removed leaves the list (it moves out, it doesn't vanish); skips and failures stay.
+                switch outcome {
+                case .deleted, .trashed, .ranCommand:
+                    try? await Task.sleep(for: .milliseconds(Motion.reduced ? 0 : 260))
+                    withAnimation(Motion.scene) { _ = departed.insert(f.number) }
+                default: break
+                }
             }
             current = nil
             capacity = env.volumeCapacity()
-            withAnimation(.smooth(duration: 0.6)) { phase = .done }
+            withAnimation(Motion.scene) { phase = .done }
+            // The celebration: one slower beat (rulebook §7, opening 5).
+            withAnimation(Motion.reduced ? .easeInOut(duration: 0.3) : .smooth(duration: 1.6)) { celebrate = 1 }
         }
     }
 
@@ -278,12 +337,45 @@ final class AppModel {
         let gone = Set(outcomes.compactMap { n, o -> Int? in
             switch o { case .deleted, .trashed, .ranCommand: n; default: nil }
         })
-        withAnimation(.smooth) {
+        withAnimation(Motion.scene) {
             findings.removeAll { gone.contains($0.number) }
             selected = []
             phase = .ready
             section = .overview
         }
         refreshBlockers()
+    }
+
+    // MARK: Intro
+
+    static let introSeenKey = "introSeen.v1"
+    static let introDuration = 9.0
+
+    func startIntroIfNeeded() {
+        guard !UserDefaults.standard.bool(forKey: Self.introSeenKey) else { return }
+        playIntro()
+    }
+
+    /// Plays the intro: three beats over ~9 s. Marked as seen right away, so it never plays twice by accident.
+    func playIntro() {
+        guard phase != .scanning, phase != .cleaning else { return }
+        UserDefaults.standard.set(true, forKey: Self.introSeenKey)
+        section = .overview
+        introStill = Motion.reduced
+        introProgress = 0
+        introPlaying = true
+        let duration = introStill ? 3.2 : Self.introDuration
+        withAnimation(.linear(duration: duration)) {
+            introProgress = 1
+        } completion: { [weak self] in
+            guard let self, self.introPlaying else { return }
+            if self.introStill { self.skipIntro() } else { self.introPlaying = false }
+        }
+    }
+
+    /// Skip at any moment: a short crossfade to the real screen (no fast-forward).
+    func skipIntro() {
+        guard introPlaying else { return }
+        withAnimation(.easeInOut(duration: 0.45)) { introPlaying = false }
     }
 }

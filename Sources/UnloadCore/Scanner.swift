@@ -161,6 +161,8 @@ public struct Scanner: Sendable {
 
     /// Folders never searched for projects: system data, media libraries, app bundles.
     private static let skipNames: Set<String> = ["Library", "Applications", "Movies", "Music", "Pictures", ".Trash"]
+    /// Top-level home folders the project search skips (read-only; lets apps estimate scan progress).
+    public static var projectSkipNames: Set<String> { skipNames }
     private static let skipExtensions: Set<String> = ["app", "photoslibrary", "bundle", "framework", "xcarchive"]
 
     private func walk(_ dir: URL, depth: Int, options: ScanOptions, into out: inout [Finding]) {

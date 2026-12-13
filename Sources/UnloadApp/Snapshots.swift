@@ -62,14 +62,31 @@ enum Snapshots {
         _ = NSApplication.shared
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
-        let idle = model(.idle); idle.findings = []; idle.scannedAt = nil; idle.capacity = (245_100_000_000, 87_500_000_000)
-        save(RootView(model: idle), "1-welcome", dir)
+        func fresh() -> AppModel {
+            let m = model(.idle); m.findings = []; m.scannedAt = nil; m.capacity = (245_100_000_000, 87_500_000_000)
+            return m
+        }
+        save(RootView(model: fresh()), "1-welcome", dir)
+
+        // The intro as stills: one frame per moment that matters (seconds into the 9 s timeline).
+        for (i, s) in [1.0, 2.6, 4.5, 6.2, 7.45, 8.3].enumerated() {
+            let m = fresh(); m.introPlaying = true; m.introProgress = s / AppModel.introDuration
+            save(RootView(model: m), "0-intro-\(i + 1)-\(String(format: "%.1f", s))s", dir)
+        }
+        let still = fresh(); still.introPlaying = true; still.introStill = true; still.introProgress = 0.5
+        save(RootView(model: still), "0-intro-reduce-motion", dir)
 
         let scanning = model(.scanning); scanning.findings = []
         scanning.steps = ["Xcode build data", "npm cache", "Maven repository", "Homebrew downloads", "Leftovers from apps you removed", "Build folders in ~/Projects"]
         scanning.checks = 41
+        scanning.scanFraction = 0.46
         save(RootView(model: scanning), "2-scanning", dir)
 
+        // The results reveal, mid-way: total landed, categories arriving; then tiles arriving.
+        for (name, t) in [("3a-results-reveal-1.0s", 1.0 / 2.4), ("3b-results-reveal-1.8s", 1.8 / 2.4)] {
+            let m = model(.ready); m.revealProgress = t
+            save(RootView(model: m), name, dir)
+        }
         save(RootView(model: model(.ready)), "3-results", dir)
 
         let cleanup = model(.ready); cleanup.section = .cleanup
@@ -81,7 +98,7 @@ enum Snapshots {
         blocked.selected = [blocked.findings.first { $0.ruleID == "virtualbox.vms" }!.number]
         save(RootView(model: blocked), "5-cleanup-blocked", dir)
 
-        save(ReviewView(model: cleanup).frame(height: 640), "6-review", dir, size: CGSize(width: 540, height: 640))
+        save(ReviewView(model: cleanup).frame(maxHeight: .infinity, alignment: .top).background(Palette.panel), "6-review", dir, size: CGSize(width: 540, height: 660))
 
         let cleaning = model(.cleaning)
         cleaning.selected = cleanup.selected
@@ -90,15 +107,24 @@ enum Snapshots {
         for (i, n) in cleaning.order.prefix(3).enumerated() {
             let b = cleaning.finding(n)!.bytes
             cleaning.outcomes[n] = i == 2 ? .skipped("changed since the scan") : .deleted(b)
+            if i < 2 { cleaning.departed.insert(n) }
         }
         cleaning.current = cleaning.order[3]
         save(RootView(model: cleaning), "7-cleaning", dir)
 
-        let done = model(.done)
-        done.order = cleaning.order + [done.findings.first { $0.ruleID == "orphan.vscode" }!.number]
-        for n in done.order { let f = done.finding(n)!; done.outcomes[n] = f.removal == .trash ? .trashed(f.bytes) : .deleted(f.bytes) }
-        done.capacity = (245_100_000_000, 31_200_000_000 + done.freedNow)
-        save(RootView(model: done), "8-done", dir)
+        func doneModel(_ c: Double) -> AppModel {
+            let done = model(.done)
+            done.order = cleaning.order + [done.findings.first { $0.ruleID == "orphan.vscode" }!.number]
+            for n in done.order { let f = done.finding(n)!; done.outcomes[n] = f.removal == .trash ? .trashed(f.bytes) : .deleted(f.bytes) }
+            done.outcomes[cleaning.order[2]] = .skipped("changed since the scan")
+            done.departed = Set(done.order.filter { if case .skipped = done.outcomes[$0]! { false } else { true } })
+            done.capacityBefore = done.capacity
+            done.capacity = (245_100_000_000, 31_200_000_000 + done.freedNow)
+            done.celebrate = c
+            return done
+        }
+        save(RootView(model: doneModel(0.3)), "8a-done-celebrating", dir)
+        save(RootView(model: doneModel(1)), "8-done", dir)
 
         let insights = model(.ready); insights.section = .insights
         save(RootView(model: insights), "9-space-explained", dir)
@@ -129,28 +155,16 @@ enum Snapshots {
     }
 }
 
-/// The app icon: a warm squircle with the disk ring, its freed segment lifting out in gold.
+/// The app icon: a warm squircle with the disk ring, its freed part lifting out as a gold dot (the mark).
 struct AppIcon: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 185, style: .continuous)
-                .fill(LinearGradient(colors: [Color(hex: 0x2A2420), Color(hex: 0x0D0C0E)], startPoint: .top, endPoint: .bottom))
-                .overlay(RadialGradient(colors: [Color(hex: 0xC4552C, opacity: 0.45), .clear], center: UnitPoint(x: 0.72, y: 0.25), startRadius: 0, endRadius: 560)
-                    .clipShape(RoundedRectangle(cornerRadius: 185, style: .continuous)))
-                .overlay(RoundedRectangle(cornerRadius: 185, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 4))
+                .fill(LinearGradient(colors: [Color(hex: 0x26211E), Color(hex: 0x0D0C0E)], startPoint: .top, endPoint: .bottom))
+                .overlay(RoundedRectangle(cornerRadius: 185, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 4))
                 .frame(width: 824, height: 824)
-                .shadow(color: .black.opacity(0.5), radius: 30, y: 18)
-            Circle().stroke(Palette.bone.opacity(0.08), lineWidth: 64).frame(width: 470, height: 470)
-            Circle().trim(from: 0.0, to: 0.74)
-                .stroke(AngularGradient(colors: [Palette.bronze, Palette.gold, Color(hex: 0xFFB27A)], center: .center,
-                                        startAngle: .degrees(0), endAngle: .degrees(266)),
-                        style: StrokeStyle(lineWidth: 64, lineCap: .round))
-                .rotationEffect(.degrees(-90 + 0.26 * 360 / 2 + 47))
-                .frame(width: 470, height: 470)
-            Circle().fill(LinearGradient(colors: [Color(hex: 0xFFC08F), Palette.gold], startPoint: .top, endPoint: .bottom))
-                .frame(width: 104, height: 104)
-                .shadow(color: Palette.gold.opacity(0.8), radius: 30)
-                .offset(x: 205, y: -215)
+                .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
+            LogoMark(size: 540)
         }
         .frame(width: 1024, height: 1024)
     }

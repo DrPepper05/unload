@@ -3,28 +3,42 @@ import CoreText
 import SwiftUI
 import UnloadCore
 
-/// Maquette's palette: warm near-black, bone text, gold accent.
+/// Maquette's palette, applied with restraint: one warm neutral family, one accent (gold), and data colors
+/// that live only inside the storage map and its legend (rulebook §4).
 enum Palette {
     static let bg = Color(hex: 0x0D0C0E)
     static let deep = Color(hex: 0x070608)
-    static let panel = Color(hex: 0x141215)
-    static let surface = Color(hex: 0x1E1B1A)
-    static let raised = Color(hex: 0x29241F)
+    /// The one surface level above the background (rulebook §2.4: one container level).
+    static let panel = Color(hex: 0x151316)
+    static let raised = Color(hex: 0x1F1C1D)
     static let bone = Color(hex: 0xF5F1E9)
-    static let mute = Color(hex: 0xF5F1E9).opacity(0.66)
-    static let dim = Color(hex: 0xF5F1E9).opacity(0.40)
-    static let line = Color(hex: 0xF5F1E9).opacity(0.10)
-    static let lineStrong = Color(hex: 0xF5F1E9).opacity(0.20)
+    /// Secondary text: ≈ 9.6:1 on bg.
+    static let mute = Color(hex: 0xF5F1E9).opacity(0.68)
+    /// Tertiary text and labels: ≈ 5.1:1 on bg, still AA for body text (rulebook §4.3–4.4; was 40%, ≈ 3.2:1).
+    static let dim = Color(hex: 0xF5F1E9).opacity(0.52)
+    /// Non-text marks only (ticks, tracks): never use for text.
+    static let faint = Color(hex: 0xF5F1E9).opacity(0.26)
+    static let line = Color(hex: 0xF5F1E9).opacity(0.09)
+    static let lineStrong = Color(hex: 0xF5F1E9).opacity(0.18)
+    /// Disk space in use: a warm neutral, so gold can mean "you get this back".
+    static let used = Color(hex: 0x54483F)
+    /// The accent: primary actions, selection, and the one number that matters.
     static let gold = Color(hex: 0xF88847)
-    static let amber = Color(hex: 0xEB8642)
-    static let bronze = Color(hex: 0xD47860)
-    static let copper = Color(hex: 0xD3654E)
-    static let coral = Color(hex: 0xED5855)
-    static let emerald = Color(hex: 0x34D399)
-    static let sand = Color(hex: 0xC9B08F)
-    static let lilac = Color(hex: 0xC4A5F2)
-    static let teal = Color(hex: 0x5FBFA6)
-    static let sky = Color(hex: 0x7FB6E8)
+    static let goldPressed = Color(hex: 0xE87A3C)
+    /// Errors only (a failed removal).
+    static let danger = Color(hex: 0xED5855)
+}
+
+/// Category colors for the storage map and its legend only. Muted, close in lightness, none of them gold.
+enum DataPalette {
+    static let steel = Color(hex: 0x7FA3C4)
+    static let ochre = Color(hex: 0xC6A26A)
+    static let terracotta = Color(hex: 0xC97F63)
+    static let sage = Color(hex: 0x93AE8C)
+    static let teal = Color(hex: 0x62A69A)
+    static let sand = Color(hex: 0xB9AB98)
+    static let rose = Color(hex: 0xC48C9C)
+    static let stone = Color(hex: 0x8E8984)
 }
 
 extension Color {
@@ -95,5 +109,121 @@ struct Scrollable<Content: View>: View {
         } else {
             ScrollView { content }.scrollIndicators(.never)
         }
+    }
+}
+
+// MARK: - Motion
+
+/// The app's few motion patterns (rulebook §2.9, §6.5). Everyday motion is short; brand moments are slower.
+enum Motion {
+    /// Hover and press feedback.
+    static let micro = Animation.easeOut(duration: 0.14)
+    /// State changes: selection, toggles.
+    static let state = Animation.spring(duration: 0.32, bounce: 0.22)
+    /// Scene changes: switching sections, sheets arriving.
+    static let scene = Animation.smooth(duration: 0.55)
+    /// Data transitions (map tiles travelling, rings re-drawing): ~1 s (Heer & Robertson 2007).
+    static let data = Animation.smooth(duration: 0.9)
+
+    static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+}
+
+/// Clamped, eased progress of `t` through [a, b]. Slow-in/slow-out by default (rulebook §6.2).
+func seg(_ t: Double, _ a: Double, _ b: Double, ease: Bool = true) -> Double {
+    let x = min(1, max(0, (t - a) / (b - a)))
+    return ease ? x * x * (3 - 2 * x) : x
+}
+
+/// Ease-out cubic, for things that arrive (fast start, gentle landing).
+func easeOut(_ x: Double) -> Double { 1 - pow(1 - min(1, max(0, x)), 3) }
+
+func lerp(_ a: CGFloat, _ b: CGFloat, _ t: Double) -> CGFloat { a + (b - a) * CGFloat(t) }
+
+/// A view whose content is a function of one animatable number. Animate `t` with `withAnimation` and the content
+/// is re-evaluated every frame; set it directly (snapshots) and you get that exact frame. Drives the intro,
+/// the results reveal and the "done" beat, so every moment of them can be rendered as a still.
+struct Driven<Content: View>: View, Animatable {
+    var t: Double
+    @ViewBuilder var content: (Double) -> Content
+    nonisolated var animatableData: Double {
+        get { t }
+        set { t = newValue }
+    }
+    var body: some View { content(t) }
+}
+
+/// Text that rolls between byte counts (rulebook §6.7: numbers roll as a secondary action).
+struct RollingBytes: View, Animatable {
+    var value: Double
+    var font: Font
+    var color: Color = Palette.bone
+    nonisolated var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+    var body: some View {
+        Text(bytes(Int64(max(0, value)))).font(font).foregroundStyle(color).monospacedDigit()
+    }
+}
+
+/// The big number + small unit, rolling. "32.6" + "GB".
+struct RollingHero: View, Animatable {
+    var value: Double
+    var size: CGFloat
+    var color: Color = Palette.bone
+    var unitColor: Color = Palette.mute
+    nonisolated var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+    var body: some View {
+        let parts = splitBytes(Int64(max(0, value)))
+        HStack(alignment: .firstTextBaseline, spacing: size * 0.08) {
+            Text(parts.number).font(Typo.display(size, .bold)).tracking(-size * 0.03).foregroundStyle(color).monospacedDigit()
+            Text(parts.unit).font(Typo.display(size * 0.36, .semibold)).foregroundStyle(unitColor)
+        }
+    }
+}
+
+// MARK: - Intro environment
+
+/// Seconds into the first-launch intro, or nil when it isn't playing. Real screen elements read this to
+/// arrive in step with the intro's last beat, so its final frame is the real Overview (rulebook §7, opening 4).
+struct IntroTimeKey: EnvironmentKey { static let defaultValue: Double? = nil }
+/// Shared namespace for elements that keep their identity across screens (rulebook §6.6).
+struct MatchNamespaceKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
+
+extension EnvironmentValues {
+    var introTime: Double? {
+        get { self[IntroTimeKey.self] }
+        set { self[IntroTimeKey.self] = newValue }
+    }
+    var matchSpace: Namespace.ID? {
+        get { self[MatchNamespaceKey.self] }
+        set { self[MatchNamespaceKey.self] = newValue }
+    }
+}
+
+/// Makes an element arrive during the intro's hand-over beat: hidden before `at`, then it moves `dx/dy` into place and fades in.
+struct IntroArrive: ViewModifier {
+    @Environment(\.introTime) private var time
+    let at: Double
+    var duration: Double = 0.8
+    var dx: CGFloat = 0
+    var dy: CGFloat = 10
+    func body(content: Content) -> some View {
+        let p = time.map { easeOut(($0 - at) / duration) } ?? 1
+        content.opacity(p).offset(x: dx * (1 - p), y: dy * (1 - p))
+    }
+}
+
+extension View {
+    func introArrive(at: Double, duration: Double = 0.8, dx: CGFloat = 0, dy: CGFloat = 10) -> some View {
+        modifier(IntroArrive(at: at, duration: duration, dx: dx, dy: dy))
+    }
+
+    /// Keeps this element's identity across screens (matchedGeometryEffect), when a namespace is set.
+    @ViewBuilder func matched(_ id: String, _ ns: Namespace.ID?, isSource: Bool = true) -> some View {
+        if let ns { matchedGeometryEffect(id: id, in: ns, isSource: isSource) } else { self }
     }
 }
